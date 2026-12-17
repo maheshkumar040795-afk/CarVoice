@@ -33,14 +33,16 @@ class ActionExecutor(private val ctx: Context) {
     /** Runs all actions; returns a short summary for the notification. */
     suspend fun run(actions: List<JSONObject>): String {
         if (actions.isEmpty()) return "nothing to do"
-        return actions.joinToString(", ") { a ->
-            try {
+        val results = mutableListOf<String>()
+        for (a in actions) {
+            results += try {
                 runOne(a)
             } catch (e: Exception) {
                 Log.w(TAG, "Action failed: $a", e)
                 "${a.optString("type")} failed: ${e.message?.take(40)}"
             }
         }
+        return results.joinToString(", ")
     }
 
     private suspend fun runOne(a: JSONObject): String {
