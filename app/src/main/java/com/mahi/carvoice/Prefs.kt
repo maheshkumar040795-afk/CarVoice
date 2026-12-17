@@ -5,7 +5,11 @@ import android.content.Context
 object Prefs {
     private fun sp(c: Context) = c.getSharedPreferences("carvoice", Context.MODE_PRIVATE)
 
-    fun picovoiceKey(c: Context) = sp(c).getString("pv_key", "") ?: ""
+    /** Wake phrases, comma separated, e.g. "jarvis, hey toto" */
+    fun wakeWordsRaw(c: Context) = sp(c).getString("wake_words", DEFAULT_WAKE) ?: DEFAULT_WAKE
+    fun wakeWords(c: Context): List<String> =
+        wakeWordsRaw(c).split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+            .ifEmpty { listOf("jarvis") }
     fun geminiKey(c: Context) = sp(c).getString("gemini_key", "") ?: ""
     fun claudeKey(c: Context) = sp(c).getString("claude_key", "") ?: ""
 
@@ -18,11 +22,11 @@ object Prefs {
     fun spokenReplies(c: Context) = sp(c).getBoolean("speak", true)
 
     fun save(
-        c: Context, pv: String, gemini: String, claude: String, model: String,
+        c: Context, wake: String, gemini: String, claude: String, model: String,
         lang: String, music: String, speak: Boolean
     ) {
         sp(c).edit()
-            .putString("pv_key", pv.trim())
+            .putString("wake_words", wake.trim().ifBlank { DEFAULT_WAKE })
             .putString("gemini_key", gemini.trim())
             .putString("claude_key", claude.trim())
             .putString("model", model.trim())
@@ -32,6 +36,7 @@ object Prefs {
             .apply()
     }
 
+    const val DEFAULT_WAKE = "jarvis, hey toto"
     const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
     const val DEFAULT_CLAUDE_MODEL = "claude-haiku-5-5"
 }

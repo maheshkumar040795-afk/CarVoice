@@ -48,6 +48,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    // Offline wake word ("Jarvis" built-in, or your own "Hey Mahi" .ppn)
-    implementation("ai.picovoice:porcupine-android:3.0.3")
+    // Free, offline wake word (Vosk). The model is downloaded at build time by the workflow.
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
 }

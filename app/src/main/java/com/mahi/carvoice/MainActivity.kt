@@ -25,7 +25,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        val pv = findViewById<EditText>(R.id.pvKey)
+        val wake = findViewById<EditText>(R.id.wakeWords)
         val gemini = findViewById<EditText>(R.id.geminiKey)
         val claude = findViewById<EditText>(R.id.claudeKey)
         val model = findViewById<EditText>(R.id.model)
@@ -33,7 +33,7 @@ class MainActivity : Activity() {
         val music = findViewById<RadioGroup>(R.id.musicGroup)
         val speak = findViewById<CheckBox>(R.id.speak)
 
-        pv.setText(Prefs.picovoiceKey(this))
+        wake.setText(Prefs.wakeWordsRaw(this))
         gemini.setText(Prefs.geminiKey(this))
         claude.setText(Prefs.claudeKey(this))
         model.setText(Prefs.modelOverride(this))
@@ -54,7 +54,7 @@ class MainActivity : Activity() {
                 else -> "spotify"
             }
             Prefs.save(
-                this, pv.text.toString(), gemini.text.toString(), claude.text.toString(),
+                this, wake.text.toString(), gemini.text.toString(), claude.text.toString(),
                 model.text.toString(),
                 lang.text.toString(), app, speak.isChecked
             )
@@ -90,7 +90,7 @@ class MainActivity : Activity() {
     /** Called by the accessibility service at boot: start listening, then get out of the way. */
     private fun handleAutostart(i: Intent?) {
         if (i?.getBooleanExtra(EXTRA_AUTOSTART, false) != true) return
-        if (hasMic() && Prefs.picovoiceKey(this).isNotBlank()) {
+        if (hasMic()) {
             VoiceService.start(this)
             moveTaskToBack(true)
         }
@@ -125,7 +125,7 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.status).text = buildString {
             appendLine("${mark(hasMic())} Microphone permission")
             appendLine("${mark(AssistantAccessibilityService.instance != null)} Accessibility on")
-            appendLine("${mark(Prefs.picovoiceKey(this@MainActivity).isNotBlank())} Wake word key")
+            appendLine("🎙 Wake words: ${Prefs.wakeWords(this@MainActivity).joinToString(" / ")}")
             append("${mark(Prefs.geminiKey(this@MainActivity).isNotBlank())} Gemini key (smart commands)")
             if (Prefs.claudeKey(this@MainActivity).isNotBlank()) append("\n✅ Claude backup key")
         }

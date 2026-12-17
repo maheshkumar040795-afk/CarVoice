@@ -6,7 +6,7 @@ opens apps, starts Maps navigation, controls volume, and taps things on screen f
 ## How it works
 
 ```
-"Jarvis" (offline wake word, Porcupine)
+"Jarvis" / "Hey Toto" (free offline wake word, Vosk)
    → beep, music pauses
    → Google speech-to-text (ta-IN)
    → short commands handled instantly on-device (next, pause, volume…)
@@ -20,17 +20,14 @@ opens apps, starts Maps navigation, controls volume, and taps things on screen f
 ## One-time setup (the only time you touch the screen)
 
 1. **Keys**
-   - Picovoice AccessKey (free): https://console.picovoice.ai
    - Gemini API key (free, no card): https://aistudio.google.com → sign in with your Google
      account → Get API key → copy. Without it, only basic offline commands work.
    - Claude API key (optional backup, paid): https://console.anthropic.com
-2. **Optional "Hey Mahi" wake word**: in Picovoice Console → Porcupine → type the phrase →
-   platform *Android* → download the `.ppn` → rename to `keyword.ppn` → put it in
-   `app/src/main/assets/`. Without it the wake word is **"Jarvis"**.
+2. **Wake words**: set them on the setup screen, comma separated (default `jarvis, hey toto`). No key needed — the Vosk model (Indian English) is bundled into the APK by the build.
 3. Open the folder in **Android Studio** → let Gradle sync → Build → Build APK.
 4. Install on the head unit (USB cable with ADB, or copy the APK on a pen drive and install;
    allow "Install unknown apps").
-5. Open **Car Voice** → paste keys → choose default music app → **Save & start listening** →
+5. Open **Car Voice** → paste the Gemini key → choose default music app → **Save & start listening** →
    allow microphone.
 6. Tap **Turn on Accessibility** → enable **Car Voice**. This lets it tap buttons, and makes it
    start automatically every time the car turns on.
@@ -58,8 +55,8 @@ opens apps, starts Maps navigation, controls volume, and taps things on screen f
 
 ## Tuning
 
-- Wake word misses with loud music → raise `setSensitivity(0.6f)` in `VoiceService.kt` (max 1.0).
-  An external USB/3.5mm mic near the driver helps a lot.
+- Wake word misses with loud music, or triggers by itself → try a longer / different wake phrase
+  on the setup screen. An external USB/3.5mm mic near the driver helps a lot.
 - YouTube auto-tap looks for result cards whose description contains "play video"
   (English YouTube UI). If YouTube changes its layout, adjust
   `clickYouTubeFirstResult()` in `AssistantAccessibilityService.kt`.

@@ -24,6 +24,15 @@ jobs:
           unzip -q gradle-8.10.2-bin.zip -d $HOME/gradle
           echo "$HOME/gradle/gradle-8.10.2/bin" >> $GITHUB_PATH
 
+      - name: Download offline wake-word model (Vosk, Indian English)
+        run: |
+          wget -q https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip
+          unzip -q vosk-model-small-en-in-0.4.zip
+          mkdir -p app/src/main/assets
+          rm -rf app/src/main/assets/model-en-in
+          mv vosk-model-small-en-in-0.4 app/src/main/assets/model-en-in
+          echo "vosk-model-small-en-in-0.4" > app/src/main/assets/model-en-in/uuid
+
       - name: Build APK
         run: |
           set -o pipefail

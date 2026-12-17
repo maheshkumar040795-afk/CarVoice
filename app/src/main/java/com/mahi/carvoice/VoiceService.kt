@@ -1,8 +1,5 @@
 package com.mahi.carvoice
 
-import ai.picovoice.porcupine.Porcupine
-import ai.picovoice.porcupine.PorcupineException
-import ai.picovoice.porcupine.PorcupineManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -33,11 +30,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
+import org.vosk.android.SpeechService
+import org.vosk.android.StorageService
 import java.util.Locale
 
 /**
  * Always-on listener:
- *   wake word (Porcupine, offline) → beep → speech-to-text → CommandBrain → ActionExecutor → back to wake word
+ *   wake word (Vosk, offline & free) → beep → speech-to-text → CommandBrain → ActionExecutor → back to wake word
  */
 class VoiceService : Service() {
 
@@ -63,7 +66,9 @@ class VoiceService : Service() {
     private lateinit var tts: TextToSpeech
     private var ttsReady = false
 
-    private var porcupine: PorcupineManager? = null
+    private var model: Model? = null
+    private var modelLoading = false
+    private var wakeService: SpeechService? = null
     private var recognizer: SpeechRecognizer? = null
     private var focusRequest: AudioFocusRequest? = null
     private var busy = false
@@ -96,8 +101,9 @@ class VoiceService : Service() {
     }
 
     override fun onDestroy() {
-        try { porcupine?.stop(); porcupine?.delete() } catch (_: Exception) {}
-        porcupine = null
+        stopWakeWord()
+        model?.close()
+        model = null
         recognizer?.destroy()
         abandonFocus()
         tts.shutdown()
@@ -108,39 +114,76 @@ class VoiceService : Service() {
     // ---------- wake word ----------
 
     private fun startWakeWord() {
-        val key = Prefs.picovoiceKey(this)
-        if (key.isBlank()) {
-            updateNotif("Picovoice key missing — open Car Voice")
-            return
-        }
+        val m = model
+        if (m == null) { loadModel(); return }
+        if (busy) return
         try {
-            if (porcupine == null) {
-                val b = PorcupineManager.Builder().setAccessKey(key).setSensitivity(0.6f)
-                if (hasAsset("keyword.ppn")) b.setKeywordPath("keyword.ppn")
-                else b.setKeyword(Porcupine.BuiltInKeyword.JARVIS)
-                porcupine = b.build(applicationContext) { _ -> main.post { onWake() } }
-            }
-            porcupine?.start()
+            stopWakeWord()
+            val words = Prefs.wakeWords(this)
+            val grammar = JSONArray().apply { words.forEach { put(it) }; put("[unk]") }.toString()
+            val rec = Recognizer(m, 16000.0f, grammar)
+            wakeService = SpeechService(rec, 16000.0f).also { it.startListening(wakeListener) }
             updateNotif(wakeHint())
-        } catch (e: PorcupineException) {
-            Log.e(TAG, "Porcupine failed", e)
+        } catch (e: Exception) {
+            Log.e(TAG, "Wake word failed", e)
             updateNotif("Wake word error: ${e.message}")
+            main.postDelayed({ startWakeWord() }, 3000)
         }
     }
 
-    private fun wakeHint() =
-        if (hasAsset("keyword.ppn")) "Say your wake word" else "Say \"Jarvis\""
+    /** Copies the bundled model from assets to storage once, then loads it. */
+    private fun loadModel() {
+        if (modelLoading) return
+        modelLoading = true
+        updateNotif("Preparing wake word…")
+        StorageService.unpack(this, "model-en-in", "model",
+            { m ->
+                model = m
+                modelLoading = false
+                startWakeWord()
+            },
+            { e ->
+                modelLoading = false
+                Log.e(TAG, "Model unpack failed", e)
+                updateNotif("Wake word model error: ${e.message}")
+            })
+    }
 
-    private fun hasAsset(name: String) = try {
-        assets.open(name).close(); true
-    } catch (_: Exception) { false }
+    private fun stopWakeWord() {
+        wakeService?.let {
+            try { it.stop(); it.shutdown() } catch (_: Exception) {}
+        }
+        wakeService = null
+    }
+
+    private fun wakeHint() = "Say \"${Prefs.wakeWords(this).first()}\""
+
+    private val wakeListener = object : org.vosk.android.RecognitionListener {
+        override fun onPartialResult(hypothesis: String?) = check(hypothesis, "partial")
+        override fun onResult(hypothesis: String?) = check(hypothesis, "text")
+        override fun onFinalResult(hypothesis: String?) {}
+        override fun onError(exception: Exception?) {
+            Log.w(TAG, "Wake listener error", exception)
+            main.postDelayed({ startWakeWord() }, 1000)
+        }
+        override fun onTimeout() { main.post { startWakeWord() } }
+
+        private fun check(json: String?, key: String) {
+            if (json == null || busy) return
+            val heard = try { JSONObject(json).optString(key) } catch (_: Exception) { return }
+            if (heard.isBlank()) return
+            if (Prefs.wakeWords(this@VoiceService).any { heard.contains(it) }) {
+                main.post { onWake() }
+            }
+        }
+    }
 
     // ---------- one request cycle ----------
 
     private fun onWake() {
         if (busy) return
         busy = true
-        try { porcupine?.stop() } catch (_: Exception) {}
+        stopWakeWord() // frees the mic for Google speech-to-text
         requestFocus() // pauses music so the mic hears you
         try {
             ToneGenerator(AudioManager.STREAM_MUSIC, 80).startTone(ToneGenerator.TONE_PROP_BEEP, 150)
