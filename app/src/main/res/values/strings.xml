@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Car Voice</string>
+    <string name="accessibility_description">Car Voice uses this to tap buttons, open search results and go back/home when you ask by voice. It also starts the voice listener automatically after the car powers on.</string>
+</resources>

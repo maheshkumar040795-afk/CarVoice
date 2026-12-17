@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Car Voice"
+            android:textSize="28sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:textSize="18sp" />
+
+        <EditText
+            android:id="@+id/pvKey"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:hint="Picovoice AccessKey (wake word)"
+            android:inputType="textNoSuggestions" />
+
+        <EditText
+            android:id="@+id/geminiKey"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Gemini API key (free, from aistudio.google.com)"
+            android:inputType="textNoSuggestions|textPassword" />
+
+        <EditText
+            android:id="@+id/claudeKey"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Claude API key (optional backup)"
+            android:inputType="textNoSuggestions|textPassword" />
+
+        <EditText
+            android:id="@+id/model"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Model (blank = gemini-2.5-flash)"
+            android:inputType="textNoSuggestions" />
+
+        <EditText
+            android:id="@+id/lang"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Speech language (ta-IN or en-IN)"
+            android:inputType="textNoSuggestions" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Default music app" />
+
+        <RadioGroup
+            android:id="@+id/musicGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/rbSpotify"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Spotify" />
+
+            <RadioButton
+                android:id="@+id/rbYtMusic"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="YouTube Music" />
+
+            <RadioButton
+                android:id="@+id/rbYoutube"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="YouTube" />
+        </RadioGroup>
+
+        <CheckBox
+            android:id="@+id/speak"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Speak short replies" />
+
+        <Button
+            android:id="@+id/btnSave"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:layout_marginTop="16dp"
+            android:text="Save &amp; start listening" />
+
+        <Button
+            android:id="@+id/btnAccess"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:text="Turn on Accessibility (one time)" />
+
+        <Button
+            android:id="@+id/btnTest"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:text="Test: listen now" />
+
+        <Button
+            android:id="@+id/btnStop"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:text="Stop" />
+    </LinearLayout>
+</ScrollView>
