@@ -8,21 +8,39 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.10.2"
+      - name: Install Gradle 8.10.2
+        run: |
+          wget -q https://services.gradle.org/distributions/gradle-8.10.2-bin.zip
+          unzip -q gradle-8.10.2-bin.zip -d $HOME/gradle
+          echo "$HOME/gradle/gradle-8.10.2/bin" >> $GITHUB_PATH
 
       - name: Build APK
-        run: gradle assembleDebug --no-daemon
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon 2>&1 | tee build.log
+
+      - name: Show error on run page
+        if: failure()
+        run: |
+          {
+            echo '## Build error'
+            echo '```'
+            if [ -f build.log ]; then
+              grep -E "^e: |What went wrong" -A4 build.log | head -60
+              echo '--- last lines ---'
+              tail -n 40 build.log
+            else
+              echo "Failed before the Gradle build started"
+            fi
+            echo '```'
+          } >> $GITHUB_STEP_SUMMARY
 
       - uses: actions/upload-artifact@v4
         with:
