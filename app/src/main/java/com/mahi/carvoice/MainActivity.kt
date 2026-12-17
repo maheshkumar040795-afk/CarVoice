@@ -13,6 +13,7 @@ import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.app.NotificationManagerCompat
 
 /** One-time setup screen. After setup the driver never needs to touch it again. */
 class MainActivity : Activity() {
@@ -64,6 +65,9 @@ class MainActivity : Activity() {
         }
         findViewById<Button>(R.id.btnAccess).setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        findViewById<Button>(R.id.btnNotif).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
         findViewById<Button>(R.id.btnTest).setOnClickListener {
             if (hasMic()) VoiceService.start(this, VoiceService.ACTION_LISTEN_NOW)
@@ -125,6 +129,7 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.status).text = buildString {
             appendLine("${mark(hasMic())} Microphone permission")
             appendLine("${mark(AssistantAccessibilityService.instance != null)} Accessibility on")
+            appendLine("${mark(NotificationManagerCompat.getEnabledListenerPackages(this@MainActivity).contains(packageName))} Notification access (pause / next)")
             appendLine("🎙 Wake words: ${Prefs.wakeWords(this@MainActivity).joinToString(" / ")}")
             append("${mark(Prefs.geminiKey(this@MainActivity).isNotBlank())} Gemini key (smart commands)")
             if (Prefs.claudeKey(this@MainActivity).isNotBlank()) append("\n✅ Claude backup key")

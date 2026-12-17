@@ -2,10 +2,14 @@ package com.mahi.carvoice
 
 import android.app.SearchManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.Log
@@ -51,7 +55,7 @@ class ActionExecutor(private val ctx: Context) {
                 val app = a.optString("app", Prefs.musicApp(ctx)); val q = a.optString("query")
                 playMusic(app, q); "play \"$q\" on $app"
             }
-            "media" -> { val c = a.optString("cmd"); media(c); "media $c" }
+            "media" -> media(a.optString("cmd"))
             "volume" -> volume(a.optString("dir"), a.optInt("steps", 3))
             "open_app" -> { openApp(a.optString("name")); "open ${a.optString("name")}" }
             "navigate" -> { navigate(a.optString("destination")); "navigate" }
@@ -86,7 +90,7 @@ class ActionExecutor(private val ctx: Context) {
         }
         // If the app only opened search results, nudge it into playing.
         delay(4000)
-        if (!audio.isMusicActive) mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+        if (!audio.isMusicActive) media("play")
         delay(1500)
         if (!audio.isMusicActive) acc?.clickFirstPlayable()
     }
@@ -106,15 +110,46 @@ class ActionExecutor(private val ctx: Context) {
 
     // ---------- media keys & volume ----------
 
-    private fun media(cmd: String) {
+    /** Media apps that are open right now, most recent first. Needs Notification access. */
+    private fun mediaControllers(): List<MediaController>? = try {
+        ctx.getSystemService(MediaSessionManager::class.java)
+            .getActiveSessions(ComponentName(ctx, MediaListenerService::class.java))
+    } catch (e: SecurityException) {
+        null // Notification access not granted
+    }
+
+    private fun appLabel(pkg: String): String = try {
+        val pm = ctx.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+    } catch (_: Exception) { pkg }
+
+    private fun media(cmd: String): String {
+        val controllers = mediaControllers()
+        if (!controllers.isNullOrEmpty()) {
+            // Pause/next go to whatever is playing; otherwise to the most recent media app.
+            val c = controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+                ?: controllers.first()
+            val t = c.transportControls
+            when (cmd) {
+                "play" -> t.play()
+                "pause" -> t.pause()
+                "next" -> t.skipToNext()
+                "previous" -> t.skipToPrevious()
+                else -> return "media: unknown $cmd"
+            }
+            return "$cmd → ${appLabel(c.packageName)}"
+        }
+        // Fallback: media key (may be swallowed by some head units)
         val code = when (cmd) {
             "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
             "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
             "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
             "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
-            else -> return
+            else -> return "media: unknown $cmd"
         }
         mediaKey(code)
+        return if (controllers == null) "$cmd via key (turn on Notification access)"
+        else "$cmd via key (no music app open)"
     }
 
     private fun mediaKey(code: Int) {

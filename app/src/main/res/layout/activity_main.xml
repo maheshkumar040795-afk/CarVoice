@@ -110,6 +110,12 @@
             android:text="Turn on Accessibility (one time)" />
 
         <Button
+            android:id="@+id/btnNotif"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:text="Turn on Notification access (pause / next)" />
+
+        <Button
             android:id="@+id/btnTest"
             android:layout_width="match_parent"
             android:layout_height="64dp"
