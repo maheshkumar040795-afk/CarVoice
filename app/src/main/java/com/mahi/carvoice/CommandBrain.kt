@@ -29,23 +29,26 @@ class CommandBrain(private val ctx: Context) {
         val defaultApp = Prefs.musicApp(ctx)
         val userMsg = buildUserMessage(text, screen, apps, defaultApp)
 
+        var why = "no AI key"
         val gemini = Prefs.geminiKey(ctx)
         if (gemini.isNotBlank()) {
             try {
-                return parsePlan(askGemini(gemini, userMsg))
+                return parsePlan(askGemini(gemini, userMsg), "gemini")
             } catch (e: Exception) {
                 Log.w(TAG, "Gemini failed", e)
+                why = "Gemini: ${e.message?.take(60)}"
             }
         }
         val claude = Prefs.claudeKey(ctx)
         if (claude.isNotBlank()) {
             try {
-                return parsePlan(askClaude(claude, userMsg))
+                return parsePlan(askClaude(claude, userMsg), "claude")
             } catch (e: Exception) {
                 Log.w(TAG, "Claude failed", e)
+                why = "Claude: ${e.message?.take(60)}"
             }
         }
-        return LocalRules.offline(text, defaultApp)
+        return LocalRules.offline(text, defaultApp, why)
     }
 
     private fun buildUserMessage(
@@ -60,15 +63,27 @@ class CommandBrain(private val ctx: Context) {
     // ---------- Gemini (Google AI Studio key) ----------
 
     private fun askGemini(key: String, userMsg: String): String {
-        val model = Prefs.modelOverride(ctx).takeIf { it.startsWith("gemini") }
-            ?: Prefs.DEFAULT_GEMINI_MODEL
-        return try {
-            callGemini(key, model, userMsg, noThinking = true)
-        } catch (e: IOException) {
-            // Some models reject thinkingConfig; retry once without it.
-            if (e.message?.startsWith("HTTP 400") == true) callGemini(key, model, userMsg, noThinking = false)
-            else throw e
+        val override = Prefs.modelOverride(ctx).takeIf { it.startsWith("gemini") }
+        // "gemini-flash-latest" always points to Google's current Flash model.
+        val models = listOfNotNull(override, "gemini-flash-latest", Prefs.DEFAULT_GEMINI_MODEL).distinct()
+        var last: Exception? = null
+        for (model in models) {
+            try {
+                return try {
+                    callGemini(key, model, userMsg, noThinking = true)
+                } catch (e: IOException) {
+                    // Some models reject thinkingConfig; retry once without it.
+                    if (e.message?.startsWith("HTTP 400") == true) callGemini(key, model, userMsg, noThinking = false)
+                    else throw e
+                }
+            } catch (e: IOException) {
+                last = e
+                // Model missing or not allowed on this key → try the next one. Other errors: stop.
+                val code = e.message?.substringAfter("HTTP ")?.take(3)
+                if (code != "404" && code != "403" && code != "400") throw e
+            }
         }
+        throw last ?: IOException("No Gemini model worked")
     }
 
     private fun callGemini(key: String, model: String, userMsg: String, noThinking: Boolean): String {
@@ -134,14 +149,14 @@ class CommandBrain(private val ctx: Context) {
 
     // ---------- shared ----------
 
-    private fun parsePlan(raw: String): Plan {
+    private fun parsePlan(raw: String, source: String): Plan {
         val start = raw.indexOf('{')
         val end = raw.lastIndexOf('}')
         if (start < 0 || end <= start) throw IOException("No JSON in reply: $raw")
         val json = JSONObject(raw.substring(start, end + 1))
         val arr = json.optJSONArray("actions") ?: JSONArray()
         val actions = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
-        return Plan(actions, json.optString("reply", ""))
+        return Plan(actions, json.optString("reply", ""), source)
     }
 
     companion object {

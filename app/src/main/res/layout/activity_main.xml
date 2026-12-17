@@ -49,7 +49,7 @@
             android:id="@+id/model"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Model (blank = gemini-2.5-flash)"
+            android:hint="Model (blank = latest Gemini Flash)"
             android:inputType="textNoSuggestions" />
 
         <EditText

@@ -28,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -72,6 +73,7 @@ class VoiceService : Service() {
     private var recognizer: SpeechRecognizer? = null
     private var focusRequest: AudioFocusRequest? = null
     private var busy = false
+    private var keepResultInNotif = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -123,7 +125,8 @@ class VoiceService : Service() {
             val grammar = JSONArray().apply { words.forEach { put(it) }; put("[unk]") }.toString()
             val rec = Recognizer(m, 16000.0f, grammar)
             wakeService = SpeechService(rec, 16000.0f).also { it.startListening(wakeListener) }
-            updateNotif(wakeHint())
+            // Keep the last command's result visible (useful when testing); otherwise show the hint.
+            if (keepResultInNotif) keepResultInNotif = false else updateNotif(wakeHint())
         } catch (e: Exception) {
             Log.e(TAG, "Wake word failed", e)
             updateNotif("Wake word error: ${e.message}")
@@ -238,14 +241,19 @@ class VoiceService : Service() {
                     executor.installedAppNames()
                 )
             }
-            abandonFocus() // let music apps take over again
-            executor.run(plan.actions)
+            // Give the mic/focus back first and let the music app resume, otherwise a
+            // "pause" sent now gets undone a moment later when the app resumes by itself.
+            abandonFocus()
+            delay(700)
+            val result = executor.run(plan.actions)
+            updateNotif("\"$text\" → $result [${plan.source}]")
             if (plan.reply.isNotBlank() && Prefs.spokenReplies(this@VoiceService)) speak(plan.reply)
-            finishCycle()
+            finishCycle(keepNotif = true)
         }
     }
 
-    private fun finishCycle() {
+    private fun finishCycle(keepNotif: Boolean = false) {
+        keepResultInNotif = keepNotif
         recognizer?.destroy()
         recognizer = null
         abandonFocus()

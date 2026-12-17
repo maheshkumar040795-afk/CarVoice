@@ -30,26 +30,39 @@ class ActionExecutor(private val ctx: Context) {
 
     fun installedAppNames(): List<String> = launcherApps.keys.sorted()
 
-    suspend fun run(actions: List<JSONObject>) {
-        for (a in actions) {
+    /** Runs all actions; returns a short summary for the notification. */
+    suspend fun run(actions: List<JSONObject>): String {
+        if (actions.isEmpty()) return "nothing to do"
+        return actions.joinToString(", ") { a ->
             try {
                 runOne(a)
             } catch (e: Exception) {
                 Log.w(TAG, "Action failed: $a", e)
+                "${a.optString("type")} failed: ${e.message?.take(40)}"
             }
         }
     }
 
-    private suspend fun runOne(a: JSONObject) {
-        when (a.optString("type")) {
-            "play_music" -> playMusic(a.optString("app", Prefs.musicApp(ctx)), a.optString("query"))
-            "media" -> media(a.optString("cmd"))
+    private suspend fun runOne(a: JSONObject): String {
+        return when (val type = a.optString("type")) {
+            "play_music" -> {
+                val app = a.optString("app", Prefs.musicApp(ctx)); val q = a.optString("query")
+                playMusic(app, q); "play \"$q\" on $app"
+            }
+            "media" -> { val c = a.optString("cmd"); media(c); "media $c" }
             "volume" -> volume(a.optString("dir"), a.optInt("steps", 3))
-            "open_app" -> openApp(a.optString("name"))
-            "navigate" -> navigate(a.optString("destination"))
-            "click" -> clickWithRetry(a.optString("text"))
-            "global" -> acc?.doGlobal(a.optString("cmd"))
-            "wait" -> delay(a.optLong("ms", 1000).coerceIn(100, 5000))
+            "open_app" -> { openApp(a.optString("name")); "open ${a.optString("name")}" }
+            "navigate" -> { navigate(a.optString("destination")); "navigate" }
+            "click" -> {
+                val t = a.optString("text")
+                if (clickWithRetry(t)) "tapped \"$t\"" else "couldn't find \"$t\""
+            }
+            "global" -> {
+                val c = a.optString("cmd")
+                if (acc == null) "$c: accessibility off" else { acc?.doGlobal(c); c }
+            }
+            "wait" -> { delay(a.optLong("ms", 1000).coerceIn(100, 5000)); "wait" }
+            else -> "unknown action $type"
         }
     }
 
@@ -107,18 +120,35 @@ class ActionExecutor(private val ctx: Context) {
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
     }
 
-    private fun volume(dir: String, steps: Int) {
+    /** Changes media volume. Returns e.g. "volume 10→13/30" so we can see if it really moved. */
+    private fun volume(dir: String, steps: Int): String {
         val flag = AudioManager.FLAG_SHOW_UI
-        when (dir) {
-            "up" -> repeat(steps.coerceIn(1, 10)) {
-                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, flag)
-            }
-            "down" -> repeat(steps.coerceIn(1, 10)) {
-                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, flag)
-            }
-            "mute" -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, flag)
-            "unmute" -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, flag)
+        val s = AudioManager.STREAM_MUSIC
+        val before = audio.getStreamVolume(s)
+        val max = audio.getStreamMaxVolume(s)
+        val n = steps.coerceIn(1, 10)
+        val direction = when (dir) {
+            "up" -> AudioManager.ADJUST_RAISE
+            "down" -> AudioManager.ADJUST_LOWER
+            "mute" -> AudioManager.ADJUST_MUTE
+            "unmute" -> AudioManager.ADJUST_UNMUTE
+            else -> return "volume: unknown $dir"
         }
+        val times = if (dir == "up" || dir == "down") n else 1
+        repeat(times) { audio.adjustStreamVolume(s, direction, flag) }
+        var after = audio.getStreamVolume(s)
+        if (after == before && (dir == "up" || dir == "down")) {
+            // Some head units route volume differently: try the system's "current" stream.
+            repeat(times) { audio.adjustVolume(direction, flag) }
+            after = audio.getStreamVolume(s)
+            if (after == before) {
+                // Last resort: set the level directly (~1/10 of the range per step).
+                val delta = maxOf(1, max / 10) * n * (if (dir == "up") 1 else -1)
+                audio.setStreamVolume(s, (before + delta).coerceIn(0, max), flag)
+                after = audio.getStreamVolume(s)
+            }
+        }
+        return "volume $before→$after/$max"
     }
 
     // ---------- apps, maps, screen ----------
@@ -142,12 +172,13 @@ class ActionExecutor(private val ctx: Context) {
         if (!launch(nav)) launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(dest)}")))
     }
 
-    private suspend fun clickWithRetry(text: String) {
-        if (text.isBlank()) return
+    private suspend fun clickWithRetry(text: String): Boolean {
+        if (text.isBlank()) return false
         repeat(4) {
-            if (acc?.clickText(text) == true) return
+            if (acc?.clickText(text) == true) return true
             delay(600)
         }
+        return false
     }
 
     private fun launch(i: Intent): Boolean = try {

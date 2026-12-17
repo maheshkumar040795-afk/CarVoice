@@ -2,13 +2,13 @@ package com.mahi.carvoice
 
 import org.json.JSONObject
 
-/** What the assistant decided to do for one spoken request. */
-data class Plan(val actions: List<JSONObject>, val reply: String)
+/** What the assistant decided to do for one spoken request. [source] is shown in the notification. */
+data class Plan(val actions: List<JSONObject>, val reply: String, val source: String = "")
 
 /**
  * Fast, offline handling.
- *  - quick(): short commands (next / pause / volume ...) answered instantly, no internet.
- *  - offline(): rough "play X on Spotify/YouTube" when there is no internet or no API key.
+ *  - quick(): short control commands (next / pause / volume ...) answered instantly, no internet.
+ *  - offline(): rough "play X on Spotify/YouTube" when Gemini can't be reached.
  */
 object LocalRules {
 
@@ -21,23 +21,37 @@ object LocalRules {
     fun play(app: String, query: String) =
         JSONObject().put("type", "play_music").put("app", app).put("query", query)
 
+    // Words that mean "volume / sound"
+    private val volWords = arrayOf("volume", "sound", "வால்யூம்", "சவுண்ட்", "சத்தம்", "ஒலி", "வாலியூம்")
+    private val upWords = arrayOf(
+        "up", "increase", "high", "louder", "கூட்டு", "கூட்டுங்க", "ஏத்து", "ஏத்துங்க", "அதிகம்",
+        "அதிகமா", "அதிகப்படுத்து", "அப்", "ஜாஸ்தி", "இன்க்ரீஸ்", "ஹை"
+    )
+    private val downWords = arrayOf(
+        "down", "decrease", "low", "reduce", "குறை", "குறைச்சு", "குறைங்க", "கம்மி", "கம்மியா",
+        "இறக்கு", "டவுன்", "ரெடியூஸ்", "லோ"
+    )
+
     fun quick(raw: String): Plan? {
         val t = raw.lowercase().trim()
-        if (t.isEmpty() || t.split(Regex("\\s+")).size > 4) return null
+        if (t.isEmpty() || t.split(Regex("\\s+")).size > 6) return null
         val a = when {
-            has(t, "volume up", "சத்தம் கூட்டு", "சவுண்ட் கூட்டு", "சவுண்ட் ஏத்து", "வால்யூம் அப்", "வால்யூம் கூட்டு") -> volume("up")
-            has(t, "volume down", "சத்தம் குறை", "சவுண்ட் குறை", "வால்யூம் டவுன்", "வால்யூம் குறை") -> volume("down")
-            has(t, "unmute", "அன்மியூட்") -> volume("unmute")
+            has(t, *volWords) && has(t, "unmute", "அன்மியூட்") -> volume("unmute")
             has(t, "mute", "மியூட்") -> volume("mute")
-            has(t, "next", "அடுத்த", "நெக்ஸ்ட்") -> media("next")
-            has(t, "previous", "முந்தைய", "ப்ரீவியஸ்") -> media("previous")
-            has(t, "pause", "stop", "நிறுத்து", "ஸ்டாப்", "பாஸ் பண்ணு") -> media("pause")
-            has(t, "resume", "continue", "தொடர்", "ரெஸ்யூம்") -> media("play")
+            has(t, *volWords) && has(t, *upWords) -> volume("up")
+            has(t, *volWords) && has(t, *downWords) -> volume("down")
+            has(t, "louder", "சத்தமா") -> volume("up")
+            has(t, "next", "அடுத்த", "நெக்ஸ்ட்", "skip", "ஸ்கிப்") -> media("next")
+            has(t, "previous", "முந்தைய", "ப்ரீவியஸ்", "முன்னாடி பாட்டு", "பழைய பாட்டு") -> media("previous")
+            has(t, "pause", "stop", "நிறுத்து", "நிறுத்துங்க", "நிப்பாட்டு", "ஸ்டாப்", "பாஸ்", "பாஸ்") -> media("pause")
+            has(t, "resume", "continue", "தொடர்", "ரெஸ்யூம்", "மறுபடி போடு", "திரும்ப போடு") -> media("play")
+            // "play" alone (no song name) = resume
+            t in setOf("play", "ப்ளே", "ப்ளே பண்ணு", "play பண்ணு", "போடு", "பாட்டு போடு") -> media("play")
             t == "back" || has(t, "பின்னாடி போ", "பேக் போ") -> global("back")
             t == "home" || has(t, "ஹோம்") -> global("home")
             else -> null
         } ?: return null
-        return Plan(listOf(a), "")
+        return Plan(listOf(a), "", "local")
     }
 
     private val appWords = mapOf(
@@ -45,26 +59,27 @@ object LocalRules {
         "youtube_music" to listOf("youtube music", "யூடியூப் மியூசிக்"),
         "youtube" to listOf("youtube", "யூடியூப்")
     )
+    private val playVerbs = listOf("play", "போடு", "போடுங்க", "ப்ளே", "ஓட்டு", "பாட்டு", "சாங்", "song")
     private val fillerWords = setOf(
         "play", "search", "open", "on", "in",
         "போடு", "போடுங்க", "ப்ளே", "பண்ணு", "பண்ணுங்க", "சர்ச்", "தேடு", "ஓட்டு", "மியூசிக்"
     )
 
-    fun offline(raw: String, defaultApp: String): Plan {
+    fun offline(raw: String, defaultApp: String, why: String): Plan {
         quick(raw)?.let { return it }
         val t = raw.lowercase().trim()
-        val app = when {
-            appWords.getValue("youtube_music").any { t.contains(it) } -> "youtube_music"
-            appWords.getValue("spotify").any { t.contains(it) } -> "spotify"
-            appWords.getValue("youtube").any { t.contains(it) } -> "youtube"
-            else -> defaultApp
+        val named = appWords.entries.firstOrNull { (_, w) -> w.any { t.contains(it) } }?.key
+        // Only start music when the driver clearly asked for music; otherwise don't guess.
+        if (named == null && playVerbs.none { t.contains(it) }) {
+            return Plan(emptyList(), "புரியலை, மறுபடி சொல்லுங்க", "offline ($why)")
         }
+        val app = named ?: defaultApp
         val allAppPrefixes = appWords.values.flatten()
         val query = t.split(Regex("\\s+"))
             .filter { w -> allAppPrefixes.none { w.startsWith(it) } && w !in fillerWords }
             .joinToString(" ")
             .trim()
-        if (query.isEmpty()) return Plan(emptyList(), "புரியலை, மறுபடி சொல்லுங்க")
-        return Plan(listOf(play(app, query)), "")
+        if (query.isEmpty()) return Plan(listOf(media("play")), "", "offline ($why)")
+        return Plan(listOf(play(app, query)), "", "offline ($why)")
     }
 }
