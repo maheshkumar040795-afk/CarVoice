@@ -54,6 +54,7 @@ class MainActivity : Activity() {
                 R.id.rbYoutube -> "youtube"
                 else -> "spotify"
             }
+            App.clearCrash(this)
             Prefs.save(
                 this, wake.text.toString(), gemini.text.toString(), claude.text.toString(),
                 model.text.toString(),
@@ -132,6 +133,9 @@ class MainActivity : Activity() {
             appendLine("${mark(NotificationManagerCompat.getEnabledListenerPackages(this@MainActivity).contains(packageName))} Notification access (pause / next)")
             appendLine("🎙 Wake words: ${Prefs.wakeWords(this@MainActivity).joinToString(" / ")}")
             append("${mark(Prefs.geminiKey(this@MainActivity).isNotBlank())} Gemini key (smart commands)")
+            App.lastCrash(this@MainActivity)?.let {
+                append("\n\n⚠️ LAST CRASH (send a photo of this):\n$it")
+            }
             if (Prefs.claudeKey(this@MainActivity).isNotBlank()) append("\n✅ Claude backup key")
         }
     }

@@ -24,6 +24,7 @@ import android.speech.tts.TextToSpeech
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -59,7 +60,15 @@ class VoiceService : Service() {
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    // A failure while handling one command must never kill the whole app (that also turns
+    // Accessibility to "Not working"). Show it in the notification instead.
+    private val errorHandler = CoroutineExceptionHandler { _, e ->
+        Log.e(TAG, "Command failed", e)
+        updateNotif("Error: ${e.javaClass.simpleName}: ${e.message?.take(80)}")
+        finishCycle(keepNotif = true)
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + errorHandler)
+    private var tone: ToneGenerator? = null
 
     private lateinit var audio: AudioManager
     private lateinit var brain: CommandBrain
@@ -92,6 +101,7 @@ class VoiceService : Service() {
                 ttsReady = true
             }
         }
+        VoiceServiceState.running = true
         goForeground("Starting…")
         startWakeWord()
     }
@@ -103,12 +113,14 @@ class VoiceService : Service() {
     }
 
     override fun onDestroy() {
+        VoiceServiceState.running = false
         stopWakeWord()
         model?.close()
         model = null
         recognizer?.destroy()
         abandonFocus()
         tts.shutdown()
+        tone?.release()
         scope.cancel()
         super.onDestroy()
     }
@@ -189,7 +201,8 @@ class VoiceService : Service() {
         stopWakeWord() // frees the mic for Google speech-to-text
         requestFocus() // pauses music so the mic hears you
         try {
-            ToneGenerator(AudioManager.STREAM_MUSIC, 80).startTone(ToneGenerator.TONE_PROP_BEEP, 150)
+            if (tone == null) tone = ToneGenerator(AudioManager.STREAM_MUSIC, 80)
+            tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
         } catch (_: Exception) {}
         updateNotif("Listening…")
         main.postDelayed({ startRecognizer() }, 350)
@@ -211,7 +224,8 @@ class VoiceService : Service() {
                 }
                 override fun onError(error: Int) {
                     Log.w(TAG, "Speech error $error")
-                    finishCycle()
+                    updateNotif("Didn't catch that (${speechError(error)}). Say the wake word again.")
+                    finishCycle(keepNotif = true)
                 }
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
@@ -250,6 +264,18 @@ class VoiceService : Service() {
             if (plan.reply.isNotBlank() && Prefs.spokenReplies(this@VoiceService)) speak(plan.reply)
             finishCycle(keepNotif = true)
         }
+    }
+
+    private fun speechError(code: Int) = when (code) {
+        SpeechRecognizer.ERROR_NO_MATCH -> "no match"
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "no speech heard"
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "no internet"
+        SpeechRecognizer.ERROR_AUDIO -> "mic busy / audio error"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "mic permission"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "recognizer busy"
+        SpeechRecognizer.ERROR_CLIENT -> "client error"
+        SpeechRecognizer.ERROR_SERVER -> "Google server error"
+        else -> "error $code"
     }
 
     private fun finishCycle(keepNotif: Boolean = false) {

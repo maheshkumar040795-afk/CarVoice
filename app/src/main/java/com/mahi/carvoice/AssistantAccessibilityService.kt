@@ -22,11 +22,12 @@ class AssistantAccessibilityService : AccessibilityService() {
         instance = this
         // A microphone service must be started while something of ours is on screen,
         // so bounce through MainActivity, which starts VoiceService and hides itself.
-        startActivity(
+        if (VoiceServiceState.running) return
+        try { startActivity(
             Intent(this, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_AUTOSTART, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
+        ) } catch (e: Exception) { android.util.Log.w("CarVoiceA11y", "autostart failed", e) }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
