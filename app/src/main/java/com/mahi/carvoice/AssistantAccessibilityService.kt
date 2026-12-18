@@ -74,6 +74,25 @@ class AssistantAccessibilityService : AccessibilityService() {
         return found?.let { clickNode(it) } ?: false
     }
 
+    fun currentPackage(): String? = rootInActiveWindow?.packageName?.toString()
+
+    /** Clicks the first visible element whose text/description is exactly one of [labels]. */
+    fun clickExact(labels: List<String>): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val wanted = labels.map { it.lowercase() }
+        for (label in wanted) {
+            var hit: AccessibilityNodeInfo? = null
+            walk(root) { n ->
+                val t = n.text?.toString()?.trim()?.lowercase()
+                val d = n.contentDescription?.toString()?.trim()?.lowercase()
+                if (n.isVisibleToUser && (t == label || d == label)) hit = n
+                hit == null
+            }
+            if (hit != null && clickNode(hit!!)) return true
+        }
+        return false
+    }
+
     /** YouTube result cards have a content description ending in "play video". */
     fun clickYouTubeFirstResult(): Boolean {
         val root = rootInActiveWindow ?: return false

@@ -179,7 +179,12 @@ Allowed actions (run in order):
 - {"type":"media","cmd":"play|pause|next|previous"}
 - {"type":"volume","dir":"up|down|mute|unmute","steps":1-8}
 - {"type":"open_app","name":"<exact label from Installed apps>"}
-- {"type":"navigate","destination":"..."}          (Google Maps driving navigation)
+- {"type":"directions","destination":"..."}        (show the route in Google Maps with a Start button;
+                                                     use for "search X", "find X", "show route to X")
+- {"type":"navigate","destination":"..."}          (start turn-by-turn navigation right away;
+                                                     use for "navigate to X", "take me to X")
+- {"type":"maps_start"}                            ("start" / "start navigation" on an open route)
+- {"type":"maps_exit"}                             ("stop / exit navigation")
 - {"type":"click","text":"<text exactly as it appears in SCREEN>"}
     Use when the driver refers to something on the screen ("first song", "that Polimer live",
     "Skip ad", "Subscriptions").

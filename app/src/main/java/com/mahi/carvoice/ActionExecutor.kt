@@ -58,7 +58,10 @@ class ActionExecutor(private val ctx: Context) {
             "media" -> media(a.optString("cmd"))
             "volume" -> volume(a.optString("dir"), a.optInt("steps", 3))
             "open_app" -> { openApp(a.optString("name")); "open ${a.optString("name")}" }
-            "navigate" -> { navigate(a.optString("destination")); "navigate" }
+            "navigate" -> { val d = a.optString("destination"); navigate(d); "navigate to $d" }
+            "directions" -> { val d = a.optString("destination"); directions(d); "route to $d (say start)" }
+            "maps_start" -> mapsStart()
+            "maps_exit" -> mapsExit()
             "click" -> {
                 val t = a.optString("text")
                 if (clickWithRetry(t)) "tapped \"$t\"" else "couldn't find \"$t\""
@@ -202,8 +205,47 @@ class ActionExecutor(private val ctx: Context) {
         ctx.packageManager.getLaunchIntentForPackage(match.value)?.let { launch(it) }
     }
 
+    /** Last place asked for, so "start" can still begin navigation if tapping fails. */
+    private var lastDestination: String? = null
+
+    /** Shows the route preview (with the Start button) for a place. */
+    private fun directions(dest: String) {
+        if (dest.isBlank()) return
+        lastDestination = dest
+        val uri = Uri.parse(
+            "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${Uri.encode(dest)}"
+        )
+        if (!launch(Intent(Intent.ACTION_VIEW, uri).setPackage(MAPS))) {
+            launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(dest)}")))
+        }
+    }
+
+    /** Presses Maps' Start button; if that can't be done, starts navigation to the last place. */
+    private suspend fun mapsStart(): String {
+        repeat(4) {
+            val a = acc
+            if (a != null && a.currentPackage() == MAPS &&
+                a.clickExact(listOf("Start", "Start navigation", "Resume", "Resume navigation"))
+            ) return "pressed Start in Maps"
+            delay(500)
+        }
+        val d = lastDestination ?: return if (acc == null) "start: accessibility off" else "start: no route open"
+        navigate(d)
+        return "navigation started to $d"
+    }
+
+    private suspend fun mapsExit(): String {
+        repeat(3) {
+            if (acc?.clickExact(listOf("Exit navigation", "Close navigation", "Exit", "Close")) == true)
+                return "navigation closed"
+            delay(400)
+        }
+        return if (acc == null) "exit: accessibility off" else "exit: button not found"
+    }
+
     private fun navigate(dest: String) {
         if (dest.isBlank()) return
+        lastDestination = dest
         val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(dest)}"))
             .setPackage(MAPS)
         if (!launch(nav)) launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(dest)}")))

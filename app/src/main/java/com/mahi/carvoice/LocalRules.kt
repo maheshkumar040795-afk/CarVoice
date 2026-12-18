@@ -46,12 +46,49 @@ object LocalRules {
         "turn up the volume", "louder", "volume down", "decrease volume", "decrease the volume",
         "reduce volume", "reduce the volume", "turn down", "turn it down", "turn down the volume",
         "lower the volume", "mute", "unmute",
-        "go back", "go home", "open maps", "open map", "open spotify", "open youtube"
+        "go back", "go home", "open maps", "open map", "open spotify", "open youtube",
+        "start", "start navigation", "start the navigation", "lets go",
+        "stop navigation", "exit navigation", "close navigation", "end navigation"
     )
+
+    private val musicApps = listOf("spotify", "youtube", "song", "songs", "music", "ஸ்பாட்டிஃபை", "யூடியூப்")
+    private val navigatePrefix = Regex(
+        "^(navigate|navigation|take me|drive|go)( to| 2)?\\s+(.+)$"
+    )
+    private val directionsPrefix = Regex(
+        "^(search for|search|find|show me|show|locate|directions to|direction to|directions for|route to|route for|way to|where is)\\s+(.+)$"
+    )
+
+    private fun cleanPlace(p: String) = p
+        .replace(Regex("\\b(on|in) (the )?(google )?maps?\\b"), "")
+        .replace(Regex("^(the|a)\\s+"), "")
+        .trim().trim('.', ',')
+
+    /** Map commands: "search porur", "navigate to vadapalani", "start", "stop navigation". */
+    private fun maps(t: String): Plan? {
+        if (t in setOf("start", "start navigation", "start the navigation", "lets go", "let's go", "start route"))
+            return Plan(listOf(JSONObject().put("type", "maps_start")), "", "local")
+        if (t in setOf("stop navigation", "exit navigation", "close navigation", "end navigation", "cancel navigation"))
+            return Plan(listOf(JSONObject().put("type", "maps_exit")), "", "local")
+        if (musicApps.any { t.contains(it) }) return null
+        navigatePrefix.find(t)?.let { m ->
+            val place = cleanPlace(m.groupValues[3])
+            if (place.isNotEmpty() && place != "back" && place != "home")
+                return Plan(listOf(JSONObject().put("type", "navigate").put("destination", place)), "", "local")
+        }
+        directionsPrefix.find(t)?.let { m ->
+            val place = cleanPlace(m.groupValues[2])
+            if (place.isNotEmpty())
+                return Plan(listOf(JSONObject().put("type", "directions").put("destination", place)), "", "local")
+        }
+        return null
+    }
 
     fun quick(raw: String): Plan? {
         val t = raw.lowercase().trim().removeSuffix(".").trim()
-        if (t.isEmpty() || t.split(Regex("\\s+")).size > 6) return null
+        if (t.isEmpty()) return null
+        maps(t)?.let { return it }
+        if (t.split(Regex("\\s+")).size > 6) return null
         // "open maps" / "open youtube" (short only; longer ones go to Gemini)
         if (t.startsWith("open ") && t.split(" ").size <= 3) {
             var app = t.removePrefix("open ").removePrefix("the ").trim()
