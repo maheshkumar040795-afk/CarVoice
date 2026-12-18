@@ -15,7 +15,17 @@ object Prefs {
 
     /** Blank = use the default model of whichever AI is in use. */
     fun modelOverride(c: Context) = sp(c).getString("model", "") ?: ""
-    fun language(c: Context) = sp(c).getString("lang", "ta-IN") ?: "ta-IN"
+    fun language(c: Context) = sp(c).getString("lang", "en-IN") ?: "en-IN"
+
+    /** One-time upgrade of settings saved by older versions. */
+    fun migrate(c: Context) {
+        val p = sp(c)
+        if (p.getInt("schema", 1) >= 2) return
+        val e = p.edit()
+        if (p.getString("lang", null) == "ta-IN") e.putString("lang", "en-IN")
+        if (p.getString("wake_words", null) == "jarvis, hey toto") e.putString("wake_words", DEFAULT_WAKE)
+        e.putInt("schema", 2).apply()
+    }
 
     /** spotify | youtube_music | youtube */
     fun musicApp(c: Context) = sp(c).getString("music_app", "spotify") ?: "spotify"
@@ -30,13 +40,13 @@ object Prefs {
             .putString("gemini_key", gemini.trim())
             .putString("claude_key", claude.trim())
             .putString("model", model.trim())
-            .putString("lang", lang.trim().ifBlank { "ta-IN" })
+            .putString("lang", lang.trim().ifBlank { "en-IN" })
             .putString("music_app", music)
             .putBoolean("speak", speak)
             .apply()
     }
 
-    const val DEFAULT_WAKE = "jarvis, hey toto"
+    const val DEFAULT_WAKE = "jarvis, hey jarvis, ok car"
     const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
     const val DEFAULT_CLAUDE_MODEL = "claude-haiku-5-5"
 }

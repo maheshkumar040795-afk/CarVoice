@@ -11,6 +11,7 @@ import java.util.Locale
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        Prefs.migrate(this)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             try {

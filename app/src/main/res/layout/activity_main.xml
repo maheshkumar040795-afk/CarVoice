@@ -28,7 +28,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:hint="Wake words, comma separated (jarvis, hey toto)"
+            android:hint="Wake words, comma separated (jarvis, ok car)"
             android:inputType="textNoSuggestions" />
 
         <EditText
@@ -56,7 +56,7 @@
             android:id="@+id/lang"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Speech language (ta-IN or en-IN)"
+            android:hint="Speech language (en-IN = English, ta-IN = Tamil)"
             android:inputType="textNoSuggestions" />
 
         <TextView

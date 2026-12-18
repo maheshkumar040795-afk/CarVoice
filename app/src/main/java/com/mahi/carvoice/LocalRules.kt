@@ -32,23 +32,51 @@ object LocalRules {
         "இறக்கு", "டவுன்", "ரெடியூஸ்", "லோ"
     )
 
+    /**
+     * English commands the offline listener knows right after the wake word
+     * ("jarvis next song"). Every phrase here must also be understood by quick() below.
+     */
+    val QUICK_PHRASES = listOf(
+        "next", "next song", "play next song", "play the next song", "skip", "skip song", "skip this song",
+        "previous", "previous song", "play previous song", "play the previous song", "last song",
+        "pause", "pause song", "pause the song", "pause music", "pause the music",
+        "stop", "stop song", "stop the song", "stop music", "stop the music",
+        "play", "resume", "continue", "play music", "play song", "play the song", "resume music",
+        "volume up", "increase volume", "increase the volume", "turn up", "turn it up",
+        "turn up the volume", "louder", "volume down", "decrease volume", "decrease the volume",
+        "reduce volume", "reduce the volume", "turn down", "turn it down", "turn down the volume",
+        "lower the volume", "mute", "unmute",
+        "go back", "go home", "open maps", "open map", "open spotify", "open youtube"
+    )
+
     fun quick(raw: String): Plan? {
-        val t = raw.lowercase().trim()
+        val t = raw.lowercase().trim().removeSuffix(".").trim()
         if (t.isEmpty() || t.split(Regex("\\s+")).size > 6) return null
+        // "open maps" / "open youtube" (short only; longer ones go to Gemini)
+        if (t.startsWith("open ") && t.split(" ").size <= 3) {
+            var app = t.removePrefix("open ").removePrefix("the ").trim()
+            if (app == "map" || app == "maps" || app == "google maps") app = "Maps"
+            return Plan(listOf(JSONObject().put("type", "open_app").put("name", app)), "", "local")
+        }
         val a = when {
-            has(t, *volWords) && has(t, "unmute", "அன்மியூட்") -> volume("unmute")
+            has(t, "turn it up", "turn up", "louder") -> volume("up")
+            has(t, "turn it down", "turn down", "quieter", "softer") -> volume("down")
+            has(t, "unmute", "அன்மியூட்") -> volume("unmute")
             has(t, "mute", "மியூட்") -> volume("mute")
             has(t, *volWords) && has(t, *upWords) -> volume("up")
             has(t, *volWords) && has(t, *downWords) -> volume("down")
             has(t, "louder", "சத்தமா") -> volume("up")
             has(t, "next", "அடுத்த", "நெக்ஸ்ட்", "skip", "ஸ்கிப்") -> media("next")
-            has(t, "previous", "முந்தைய", "ப்ரீவியஸ்", "முன்னாடி பாட்டு", "பழைய பாட்டு") -> media("previous")
+            has(t, "previous", "last song", "முந்தைய", "ப்ரீவியஸ்", "முன்னாடி பாட்டு", "பழைய பாட்டு") -> media("previous")
             has(t, "pause", "stop", "நிறுத்து", "நிறுத்துங்க", "நிப்பாட்டு", "ஸ்டாப்", "பாஸ்", "பாஸ்") -> media("pause")
             has(t, "resume", "continue", "தொடர்", "ரெஸ்யூம்", "மறுபடி போடு", "திரும்ப போடு") -> media("play")
             // "play" alone (no song name) = resume
-            t in setOf("play", "ப்ளே", "ப்ளே பண்ணு", "play பண்ணு", "போடு", "பாட்டு போடு") -> media("play")
-            t == "back" || has(t, "பின்னாடி போ", "பேக் போ") -> global("back")
-            t == "home" || has(t, "ஹோம்") -> global("home")
+            t in setOf(
+                "play", "play music", "play song", "play the song", "ப்ளே", "ப்ளே பண்ணு",
+                "play பண்ணு", "போடு", "பாட்டு போடு"
+            ) -> media("play")
+            t == "back" || t == "go back" || has(t, "பின்னாடி போ", "பேக் போ") -> global("back")
+            t == "home" || t == "go home" || has(t, "ஹோம்") -> global("home")
             else -> null
         } ?: return null
         return Plan(listOf(a), "", "local")

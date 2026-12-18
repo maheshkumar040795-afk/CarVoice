@@ -133,9 +133,7 @@ class VoiceService : Service() {
         if (busy) return
         try {
             stopWakeWord()
-            val words = Prefs.wakeWords(this)
-            val grammar = JSONArray().apply { words.forEach { put(it) }; put("[unk]") }.toString()
-            val rec = Recognizer(m, 16000.0f, grammar)
+            val rec = Recognizer(m, 16000.0f, buildGrammar())
             wakeService = SpeechService(rec, 16000.0f).also { it.startListening(wakeListener) }
             // Keep the last command's result visible (useful when testing); otherwise show the hint.
             if (keepResultInNotif) keepResultInNotif = false else updateNotif(wakeHint())
@@ -144,6 +142,21 @@ class VoiceService : Service() {
             updateNotif("Wake word error: ${e.message}")
             main.postDelayed({ startWakeWord() }, 3000)
         }
+    }
+
+    /**
+     * The offline listener only listens for these phrases: each wake word alone, and each
+     * wake word followed by a common command ("jarvis next song"). Those run instantly,
+     * without a beep and without internet.
+     */
+    private fun buildGrammar(): String {
+        val arr = JSONArray()
+        for (w in Prefs.wakeWords(this)) {
+            arr.put(w)
+            for (c in LocalRules.QUICK_PHRASES) arr.put("$w $c")
+        }
+        arr.put("[unk]")
+        return arr.toString()
     }
 
     /** Copies the bundled model from assets to storage once, then loads it. */
@@ -174,22 +187,41 @@ class VoiceService : Service() {
     private fun wakeHint() = "Say \"${Prefs.wakeWords(this).first()}\""
 
     private val wakeListener = object : org.vosk.android.RecognitionListener {
-        override fun onPartialResult(hypothesis: String?) = check(hypothesis, "partial")
-        override fun onResult(hypothesis: String?) = check(hypothesis, "text")
-        override fun onFinalResult(hypothesis: String?) {}
+        // Act on the finished phrase (not the partial one), so "jarvis next song" said in one
+        // breath is understood as a whole instead of firing on "jarvis" and missing the rest.
+        override fun onPartialResult(hypothesis: String?) {}
+        override fun onResult(hypothesis: String?) = check(hypothesis)
+        override fun onFinalResult(hypothesis: String?) = check(hypothesis)
         override fun onError(exception: Exception?) {
             Log.w(TAG, "Wake listener error", exception)
             main.postDelayed({ startWakeWord() }, 1000)
         }
         override fun onTimeout() { main.post { startWakeWord() } }
 
-        private fun check(json: String?, key: String) {
+        private fun check(json: String?) {
             if (json == null || busy) return
-            val heard = try { JSONObject(json).optString(key) } catch (_: Exception) { return }
+            val raw = try { JSONObject(json).optString("text") } catch (_: Exception) { return }
+            val heard = raw.replace("[unk]", " ").trim().replace(Regex("\\s+"), " ")
             if (heard.isBlank()) return
-            if (Prefs.wakeWords(this@VoiceService).any { heard.contains(it) }) {
-                main.post { onWake() }
+            val wake = Prefs.wakeWords(this@VoiceService)
+                .sortedByDescending { it.length }
+                .firstOrNull { heard.startsWith(it) || heard.contains(" $it") } ?: return
+            val rest = heard.substringAfter(wake).trim()
+            val quick = if (rest.isNotEmpty()) LocalRules.quick(rest) else null
+            main.post {
+                if (quick != null) runInstant(rest, quick) else onWake()
             }
+        }
+    }
+
+    /** "jarvis next song" etc.: no beep, no internet, no mic hand-over. */
+    private fun runInstant(spoken: String, plan: Plan) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val result = executor.run(plan.actions)
+            updateNotif("\"$spoken\" → $result [instant]")
+            busy = false
         }
     }
 
@@ -208,6 +240,8 @@ class VoiceService : Service() {
         main.postDelayed({ startRecognizer() }, 350)
     }
 
+    private var recognizerAttempt = 0
+
     private fun startRecognizer() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             speak("Speech recognition not available")
@@ -217,13 +251,25 @@ class VoiceService : Service() {
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onResults(results: Bundle?) {
-                    val text = results
-                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()
+                    val all = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    // Prefer an alternative that is a known quick command ("next song" over "next son")
+                    val text = all.firstOrNull { LocalRules.quick(it) != null } ?: all.firstOrNull()
+                    recognizerAttempt = 0
                     handleText(text)
                 }
                 override fun onError(error: Int) {
                     Log.w(TAG, "Speech error $error")
+                    // The mic may still be held by the wake-word listener for a moment: retry once.
+                    val retryable = error == SpeechRecognizer.ERROR_AUDIO ||
+                        error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                        error == SpeechRecognizer.ERROR_CLIENT
+                    if (retryable && recognizerAttempt == 0) {
+                        recognizerAttempt = 1
+                        recognizer?.destroy(); recognizer = null
+                        main.postDelayed({ startRecognizer() }, 600)
+                        return
+                    }
+                    recognizerAttempt = 0
                     updateNotif("Didn't catch that (${speechError(error)}). Say the wake word again.")
                     finishCycle(keepNotif = true)
                 }
@@ -239,7 +285,8 @@ class VoiceService : Service() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs.language(this@VoiceService))
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L)
             })
         }
     }
