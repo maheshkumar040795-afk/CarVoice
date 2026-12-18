@@ -146,7 +146,7 @@ class VoiceService : Service() {
 
     /**
      * The offline listener only listens for these phrases: each wake word alone, and each
-     * wake word followed by a common command ("jarvis next song"). Those run instantly,
+     * wake word followed by a common command ("buddy next song"). Those run instantly,
      * without a beep and without internet.
      */
     private fun buildGrammar(): String {
@@ -187,8 +187,8 @@ class VoiceService : Service() {
     private fun wakeHint() = "Say \"${Prefs.wakeWords(this).first()}\""
 
     private val wakeListener = object : org.vosk.android.RecognitionListener {
-        // Act on the finished phrase (not the partial one), so "jarvis next song" said in one
-        // breath is understood as a whole instead of firing on "jarvis" and missing the rest.
+        // Act on the finished phrase (not the partial one), so "buddy next song" said in one
+        // breath is understood as a whole instead of firing on "buddy" and missing the rest.
         override fun onPartialResult(hypothesis: String?) {}
         override fun onResult(hypothesis: String?) = check(hypothesis)
         override fun onFinalResult(hypothesis: String?) = check(hypothesis)
@@ -214,7 +214,7 @@ class VoiceService : Service() {
         }
     }
 
-    /** "jarvis next song" etc.: no beep, no internet, no mic hand-over. */
+    /** "buddy next song" etc.: no beep, no internet, no mic hand-over. */
     private fun runInstant(spoken: String, plan: Plan) {
         if (busy) return
         busy = true

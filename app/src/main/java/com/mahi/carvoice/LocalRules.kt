@@ -34,7 +34,7 @@ object LocalRules {
 
     /**
      * English commands the offline listener knows right after the wake word
-     * ("jarvis next song"). Every phrase here must also be understood by quick() below.
+     * ("buddy next song"). Every phrase here must also be understood by quick() below.
      */
     val QUICK_PHRASES = listOf(
         "next", "next song", "play next song", "play the next song", "skip", "skip song", "skip this song",

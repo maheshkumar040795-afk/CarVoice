@@ -9,7 +9,7 @@ object Prefs {
     fun wakeWordsRaw(c: Context) = sp(c).getString("wake_words", DEFAULT_WAKE) ?: DEFAULT_WAKE
     fun wakeWords(c: Context): List<String> =
         wakeWordsRaw(c).split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-            .ifEmpty { listOf("jarvis") }
+            .ifEmpty { listOf("hey buddy") }
     fun geminiKey(c: Context) = sp(c).getString("gemini_key", "") ?: ""
     fun claudeKey(c: Context) = sp(c).getString("claude_key", "") ?: ""
 
@@ -20,11 +20,12 @@ object Prefs {
     /** One-time upgrade of settings saved by older versions. */
     fun migrate(c: Context) {
         val p = sp(c)
-        if (p.getInt("schema", 1) >= 2) return
+        if (p.getInt("schema", 1) >= 3) return
         val e = p.edit()
         if (p.getString("lang", null) == "ta-IN") e.putString("lang", "en-IN")
-        if (p.getString("wake_words", null) == "jarvis, hey toto") e.putString("wake_words", DEFAULT_WAKE)
-        e.putInt("schema", 2).apply()
+        val oldDefaults = setOf("jarvis, hey toto", "jarvis, hey jarvis, ok car")
+        if (p.getString("wake_words", null) in oldDefaults) e.putString("wake_words", DEFAULT_WAKE)
+        e.putInt("schema", 3).apply()
     }
 
     /** spotify | youtube_music | youtube */
@@ -46,7 +47,7 @@ object Prefs {
             .apply()
     }
 
-    const val DEFAULT_WAKE = "jarvis, hey jarvis, ok car"
+    const val DEFAULT_WAKE = "hey buddy, ok buddy, buddy"
     const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
     const val DEFAULT_CLAUDE_MODEL = "claude-haiku-5-5"
 }

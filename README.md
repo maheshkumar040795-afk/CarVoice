@@ -6,7 +6,7 @@ opens apps, starts Maps navigation, controls volume, and taps things on screen f
 ## How it works
 
 ```
-"Jarvis" / "Hey Toto" (free offline wake word, Vosk)
+"Hey Buddy" (free offline wake word, Vosk)
    → beep, music pauses
    → Google speech-to-text (ta-IN)
    → short commands handled instantly on-device (next, pause, volume…)
@@ -42,7 +42,7 @@ opens apps, starts Maps navigation, controls volume, and taps things on screen f
 
 | You say | What happens |
 |---|---|
-| Jarvis… "Spotify-ல தமிழ் ரொமான்டிக் சாங்ஸ் போடு" | Spotify searches and plays |
+| Hey Buddy… "Spotify-ல தமிழ் ரொமான்டிக் சாங்ஸ் போடு" | Spotify searches and plays |
 | "YouTube-ல Magale song போடு" | YouTube search → first video plays |
 | "ஏ.ஆர். ரஹ்மான் night songs" | Default music app plays it |
 | "அடுத்த பாட்டு" / "next" | Next track (instant, offline) |
