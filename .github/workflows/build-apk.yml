@@ -18,6 +18,15 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Cache Gradle libraries
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('**/*.gradle.kts', 'gradle.properties') }}
+          restore-keys: gradle-
+
       - name: Install Gradle 8.10.2
         run: |
           wget -q https://services.gradle.org/distributions/gradle-8.10.2-bin.zip
@@ -36,7 +45,7 @@ jobs:
       - name: Build APK
         run: |
           set -o pipefail
-          gradle assembleDebug --no-daemon 2>&1 | tee build.log
+          gradle assembleDebug --no-daemon 2>&1 | tee build.log || (sleep 30 && gradle assembleDebug --no-daemon 2>&1 | tee build.log)
 
       - name: Show error on run page
         if: failure()
