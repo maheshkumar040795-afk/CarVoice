@@ -12,6 +12,8 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -114,6 +116,7 @@ class VoiceService : Service() {
 
     override fun onDestroy() {
         VoiceServiceState.running = false
+        stopOfflineCommand()
         stopWakeWord()
         model?.close()
         model = null
@@ -236,8 +239,89 @@ class VoiceService : Service() {
             if (tone == null) tone = ToneGenerator(AudioManager.STREAM_MUSIC, 80)
             tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
         } catch (_: Exception) {}
-        updateNotif("Listening…")
-        main.postDelayed({ startRecognizer() }, 350)
+        if (isOnline()) {
+            updateNotif("Listening…")
+            main.postDelayed({ startRecognizer() }, 350)
+        } else {
+            updateNotif("Listening (offline)…")
+            main.postDelayed({ startOfflineCommand() }, 350)
+        }
+    }
+
+    private fun beep() {
+        try {
+            if (tone == null) tone = ToneGenerator(AudioManager.STREAM_MUSIC, 80)
+            tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
+        } catch (_: Exception) {}
+    }
+
+    private fun isOnline(): Boolean {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    // ---------- offline command (no internet): Vosk listens for the known commands ----------
+
+    private var commandService: SpeechService? = null
+
+    private fun startOfflineCommand() {
+        val m = model
+        if (m == null) { updateNotif("Offline engine not ready"); finishCycle(keepNotif = true); return }
+        try {
+            val grammar = JSONArray().apply {
+                LocalRules.QUICK_PHRASES.forEach { put(it) }
+                put("[unk]")
+            }.toString()
+            val rec = Recognizer(m, 16000.0f, grammar)
+            commandService = SpeechService(rec, 16000.0f).also {
+                it.startListening(offlineCommandListener, 6000)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Offline command failed", e)
+            updateNotif("Offline listening error: ${e.message}")
+            finishCycle(keepNotif = true)
+        }
+    }
+
+    private fun stopOfflineCommand() {
+        commandService?.let { try { it.stop(); it.shutdown() } catch (_: Exception) {} }
+        commandService = null
+    }
+
+    private val offlineCommandListener = object : org.vosk.android.RecognitionListener {
+        private var done = false
+        override fun onPartialResult(hypothesis: String?) {}
+        override fun onResult(hypothesis: String?) = check(hypothesis)
+        override fun onFinalResult(hypothesis: String?) = check(hypothesis)
+        override fun onError(exception: Exception?) { main.post { endOffline(null) } }
+        override fun onTimeout() { main.post { endOffline(null) } }
+
+        private fun check(json: String?) {
+            val raw = try { JSONObject(json ?: return).optString("text") } catch (_: Exception) { return }
+            val heard = raw.replace("[unk]", " ").trim().replace(Regex("\\s+"), " ")
+            if (heard.isEmpty()) return // keep listening until the timeout
+            main.post { endOffline(heard) }
+        }
+    }
+
+    private fun endOffline(heard: String?) {
+        if (commandService == null) return
+        stopOfflineCommand()
+        val plan = heard?.let { LocalRules.quick(it) }
+        if (heard == null || plan == null) {
+            updateNotif("Offline: didn't catch that. Try \"next song\", \"volume up\", \"pause\".")
+            finishCycle(keepNotif = true)
+            return
+        }
+        abandonFocus()
+        scope.launch {
+            delay(700)
+            val result = executor.run(plan.actions)
+            updateNotif("\"$heard\" → $result [offline]")
+            finishCycle(keepNotif = true)
+        }
     }
 
     private var recognizerAttempt = 0
@@ -270,6 +354,15 @@ class VoiceService : Service() {
                         return
                     }
                     recognizerAttempt = 0
+                    if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
+                        error == SpeechRecognizer.ERROR_SERVER) {
+                        // Internet dropped: ask again and listen offline instead.
+                        recognizer?.destroy(); recognizer = null
+                        updateNotif("No internet — say the command again (offline)…")
+                        beep()
+                        main.postDelayed({ startOfflineCommand() }, 350)
+                        return
+                    }
                     updateNotif("Didn't catch that (${speechError(error)}). Say the wake word again.")
                     finishCycle(keepNotif = true)
                 }
