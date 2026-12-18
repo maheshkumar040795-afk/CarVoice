@@ -51,6 +51,22 @@ object LocalRules {
         "stop navigation", "exit navigation", "close navigation", "end navigation"
     )
 
+    private val phraseSet by lazy { QUICK_PHRASES.toSet() }
+    private val unambiguous: Set<String> by lazy {
+        QUICK_PHRASES.filter { p ->
+            val key = quick(p)?.actions?.toString() ?: return@filter false
+            // Safe to act early only if every longer phrase starting with it does the same thing
+            QUICK_PHRASES.filter { it.startsWith("$p ") }
+                .all { quick(it)?.actions?.toString() == key }
+        }.toSet()
+    }
+
+    /** True when [text] is a complete known command that can't still turn into a different one. */
+    fun isUnambiguous(text: String): Boolean {
+        val t = text.lowercase().trim().removeSuffix(".").trim()
+        return t in phraseSet && t in unambiguous
+    }
+
     private val musicApps = listOf("spotify", "youtube", "song", "songs", "music", "ஸ்பாட்டிஃபை", "யூடியூப்")
     private val navigatePrefix = Regex(
         "^(navigate|navigation|take me|drive|go)( to| 2)?\\s+(.+)$"

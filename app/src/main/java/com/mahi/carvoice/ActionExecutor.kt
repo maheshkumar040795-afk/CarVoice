@@ -106,7 +106,7 @@ class ActionExecutor(private val ctx: Context) {
         }
         // Wait for results, then tap the first video.
         repeat(10) {
-            delay(700)
+            delay(500)
             if (acc?.clickYouTubeFirstResult() == true) return
         }
     }

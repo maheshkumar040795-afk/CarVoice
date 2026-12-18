@@ -20,7 +20,7 @@ class CommandBrain(private val ctx: Context) {
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
-        .callTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(8, TimeUnit.SECONDS)
         .build()
     private val jsonType = "application/json".toMediaType()
 

@@ -189,27 +189,52 @@ class VoiceService : Service() {
 
     private fun wakeHint() = "Say \"${Prefs.wakeWords(this).first()}\""
 
+    private fun cleanVosk(raw: String) = raw.replace("[unk]", " ").trim().replace(Regex("\\s+"), " ")
+
+    /** Splits "hey buddy next song" into ("hey buddy", "next song"); null if no wake word. */
+    private fun splitWake(heard: String): Pair<String, String>? {
+        val wake = Prefs.wakeWords(this)
+            .sortedByDescending { it.length }
+            .firstOrNull { heard.startsWith(it) || heard.contains(" $it") } ?: return null
+        return wake to heard.substringAfter(wake).trim()
+    }
+
     private val wakeListener = object : org.vosk.android.RecognitionListener {
-        // Act on the finished phrase (not the partial one), so "buddy next song" said in one
-        // breath is understood as a whole instead of firing on "buddy" and missing the rest.
-        override fun onPartialResult(hypothesis: String?) {}
-        override fun onResult(hypothesis: String?) = check(hypothesis)
-        override fun onFinalResult(hypothesis: String?) = check(hypothesis)
+        /** True once this utterance was already handled from a partial result. */
+        private var firedEarly = false
+        /** Last partial command seen; we act when the same one shows up twice in a row (~0.1 s). */
+        private var lastPartial = ""
+
+        // Fire as soon as the partial text is a complete, unambiguous command
+        // ("hey buddy volume up" → acts on "up", no waiting for silence).
+        override fun onPartialResult(hypothesis: String?) {
+            if (hypothesis == null || busy || firedEarly) return
+            val raw = try { JSONObject(hypothesis).optString("partial") } catch (_: Exception) { return }
+            val (_, rest) = splitWake(cleanVosk(raw)) ?: return
+            if (rest.isEmpty() || !LocalRules.isUnambiguous(rest)) { lastPartial = ""; return }
+            if (rest != lastPartial) { lastPartial = rest; return } // wait for it to be stable
+            val plan = LocalRules.quick(rest) ?: return
+            firedEarly = true
+            lastPartial = ""
+            main.post { runInstant(rest, plan) }
+        }
+        override fun onResult(hypothesis: String?) = final(hypothesis)
+        override fun onFinalResult(hypothesis: String?) = final(hypothesis)
         override fun onError(exception: Exception?) {
             Log.w(TAG, "Wake listener error", exception)
             main.postDelayed({ startWakeWord() }, 1000)
         }
         override fun onTimeout() { main.post { startWakeWord() } }
 
-        private fun check(json: String?) {
+        // End of an utterance: wake word alone → beep and listen; wake + command → run it.
+        private fun final(json: String?) {
+            lastPartial = ""
+            if (firedEarly) { firedEarly = false; return }
             if (json == null || busy) return
             val raw = try { JSONObject(json).optString("text") } catch (_: Exception) { return }
-            val heard = raw.replace("[unk]", " ").trim().replace(Regex("\\s+"), " ")
+            val heard = cleanVosk(raw)
             if (heard.isBlank()) return
-            val wake = Prefs.wakeWords(this@VoiceService)
-                .sortedByDescending { it.length }
-                .firstOrNull { heard.startsWith(it) || heard.contains(" $it") } ?: return
-            val rest = heard.substringAfter(wake).trim()
+            val (_, rest) = splitWake(heard) ?: return
             val quick = if (rest.isNotEmpty()) LocalRules.quick(rest) else null
             main.post {
                 if (quick != null) runInstant(rest, quick) else onWake()
@@ -241,10 +266,10 @@ class VoiceService : Service() {
         } catch (_: Exception) {}
         if (isOnline()) {
             updateNotif("Listening…")
-            main.postDelayed({ startRecognizer() }, 350)
+            main.postDelayed({ startRecognizer() }, 220)
         } else {
             updateNotif("Listening (offline)…")
-            main.postDelayed({ startOfflineCommand() }, 350)
+            main.postDelayed({ startOfflineCommand() }, 220)
         }
     }
 
@@ -291,8 +316,11 @@ class VoiceService : Service() {
     }
 
     private val offlineCommandListener = object : org.vosk.android.RecognitionListener {
-        private var done = false
-        override fun onPartialResult(hypothesis: String?) {}
+        override fun onPartialResult(hypothesis: String?) {
+            val raw = try { JSONObject(hypothesis ?: return).optString("partial") } catch (_: Exception) { return }
+            val heard = cleanVosk(raw)
+            if (heard.isNotEmpty() && LocalRules.isUnambiguous(heard)) main.post { endOffline(heard) }
+        }
         override fun onResult(hypothesis: String?) = check(hypothesis)
         override fun onFinalResult(hypothesis: String?) = check(hypothesis)
         override fun onError(exception: Exception?) { main.post { endOffline(null) } }
@@ -317,7 +345,7 @@ class VoiceService : Service() {
         }
         abandonFocus()
         scope.launch {
-            delay(700)
+            delay(400)
             val result = executor.run(plan.actions)
             updateNotif("\"$heard\" → $result [offline]")
             finishCycle(keepNotif = true)
@@ -326,7 +354,11 @@ class VoiceService : Service() {
 
     private var recognizerAttempt = 0
 
+    /** Set when a partial result was already acted on, so the final result is ignored. */
+    private var handledPartial = false
+
     private fun startRecognizer() {
+        handledPartial = false
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             speak("Speech recognition not available")
             finishCycle(); return
@@ -335,6 +367,7 @@ class VoiceService : Service() {
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onResults(results: Bundle?) {
+                    if (handledPartial) return
                     val all = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                     // Prefer an alternative that is a known quick command ("next song" over "next son")
                     val text = all.firstOrNull { LocalRules.quick(it) != null } ?: all.firstOrNull()
@@ -342,6 +375,7 @@ class VoiceService : Service() {
                     handleText(text)
                 }
                 override fun onError(error: Int) {
+                    if (handledPartial) return
                     Log.w(TAG, "Speech error $error")
                     // The mic may still be held by the wake-word listener for a moment: retry once.
                     val retryable = error == SpeechRecognizer.ERROR_AUDIO ||
@@ -371,15 +405,24 @@ class VoiceService : Service() {
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
-                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onPartialResults(partialResults: Bundle?) {
+                    if (handledPartial) return
+                    val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()?.lowercase()?.trim() ?: return
+                    if (!LocalRules.isUnambiguous(text)) return
+                    handledPartial = true
+                    try { recognizer?.cancel() } catch (_: Exception) {}
+                    handleText(text)
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
             startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs.language(this@VoiceService))
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 800L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 600L)
             })
         }
     }
@@ -398,7 +441,7 @@ class VoiceService : Service() {
             // Give the mic/focus back first and let the music app resume, otherwise a
             // "pause" sent now gets undone a moment later when the app resumes by itself.
             abandonFocus()
-            delay(700)
+            delay(400)
             val result = executor.run(plan.actions)
             updateNotif("\"$text\" → $result [${plan.source}]")
             if (plan.reply.isNotBlank() && Prefs.spokenReplies(this@VoiceService)) speak(plan.reply)
@@ -424,7 +467,7 @@ class VoiceService : Service() {
         recognizer = null
         abandonFocus()
         busy = false
-        main.postDelayed({ startWakeWord() }, 400)
+        main.postDelayed({ startWakeWord() }, 200)
     }
 
     // ---------- audio helpers ----------
