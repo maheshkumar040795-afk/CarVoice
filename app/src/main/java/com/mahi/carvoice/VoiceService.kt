@@ -96,6 +96,8 @@ class VoiceService : Service() {
     private var model: Model? = null
     private var modelLoading = false
     private var wakeService: SpeechService? = null
+    private var wakeRecognizer: Recognizer? = null
+    private var wakeKey = ""
     private var localService: SpeechService? = null
     private var recognizer: SpeechRecognizer? = null
     private var focusRequest: AudioFocusRequest? = null
@@ -136,6 +138,7 @@ class VoiceService : Service() {
         VoiceServiceState.running = false
         stopLocal()
         stopWakeWord()
+        wakeRecognizer?.close()
         model?.close()
         model = null
         recognizer?.destroy()
@@ -157,7 +160,14 @@ class VoiceService : Service() {
         try {
             stopLocal()
             stopWakeWord()
-            val rec = Recognizer(m, 16000.0f, wakeGrammar())
+            // Re-use the compiled wake grammar; rebuild only when wake words / hotspot names change.
+            val key = Prefs.wakeWordsRaw(this) + "|" + Prefs.wifiNamesRaw(this)
+            val rec = wakeRecognizer?.takeIf { wakeKey == key }?.also { it.reset() }
+                ?: Recognizer(m, 16000.0f, wakeGrammar()).also {
+                    wakeRecognizer?.close()
+                    wakeRecognizer = it
+                    wakeKey = key
+                }
             wakeService = SpeechService(rec, 16000.0f).also { it.startListening(wakeListener) }
             if (keepResultInNotif) keepResultInNotif = false else updateNotif(wakeHint())
         } catch (e: Exception) {
