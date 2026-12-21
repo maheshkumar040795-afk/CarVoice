@@ -48,8 +48,87 @@ object LocalRules {
         "lower the volume", "mute", "unmute",
         "go back", "go home", "open maps", "open map", "open spotify", "open youtube",
         "start", "start navigation", "start the navigation", "lets go",
-        "stop navigation", "exit navigation", "close navigation", "end navigation"
+        "stop navigation", "exit navigation", "close navigation", "end navigation",
+        "scroll down", "scroll up", "go down", "go up", "back", "home", "recent apps",
+        "turn on wifi", "turn off wifi", "wifi on", "wifi off", "switch on wifi", "switch off wifi",
+        "turn on bluetooth", "turn off bluetooth", "bluetooth on", "bluetooth off",
+        "open settings", "settings", "go to settings"
     )
+
+    // ---------- Settings pages ----------
+    val SETTINGS_PAGES: Map<String, List<String>> = linkedMapOf(
+        "wifi" to listOf("wifi", "wi-fi", "wi fi", "wireless"),
+        "bluetooth" to listOf("bluetooth"),
+        "sound" to listOf("sound", "sounds", "volume", "audio"),
+        "display" to listOf("display", "brightness", "screen"),
+        "location" to listOf("location", "gps"),
+        "apps" to listOf("apps", "app", "applications"),
+        "date" to listOf("date", "time", "date and time"),
+        "language" to listOf("language", "languages", "keyboard"),
+        "accessibility" to listOf("accessibility"),
+        "battery" to listOf("battery"),
+        "storage" to listOf("storage"),
+        "notifications" to listOf("notification", "notifications"),
+        "hotspot" to listOf("hotspot", "tethering"),
+        "network" to listOf("network", "internet", "mobile data"),
+        "developer" to listOf("developer", "developer options")
+    )
+    private val settingsRe = Regex("^(open |go to |show |launch )?(the )?(.*?)\\s*settings?$")
+
+    private fun openSettings(page: String) =
+        Plan(listOf(JSONObject().put("type", "open_settings").put("page", page)), "", "local")
+
+    private fun settings(t: String): Plan? {
+        if (t in setOf("settings", "setting", "open settings", "open setting", "go to settings"))
+            return openSettings("main")
+        val m = settingsRe.find(t) ?: return null
+        val what = m.groupValues[3].trim()
+        if (what.isEmpty()) return openSettings("main")
+        val page = SETTINGS_PAGES.entries.firstOrNull { (_, w) -> what in w }?.key ?: return null
+        return openSettings(page)
+    }
+
+    // ---------- Wi-Fi / Bluetooth ----------
+    private val wifiWords = setOf("wifi", "wi-fi", "wi fi", "wireless", "wi")
+    private fun normWifi(t: String) = t.replace("wi-fi", "wifi").replace("wi fi", "wifi")
+
+    private fun radios(raw: String): Plan? {
+        val t = normWifi(raw)
+        fun power(type: String, on: Boolean) =
+            Plan(listOf(JSONObject().put("type", type).put("on", on)), "", "local")
+        when (t) {
+            "turn on wifi", "switch on wifi", "enable wifi", "wifi on", "on wifi" -> return power("wifi_power", true)
+            "turn off wifi", "switch off wifi", "disable wifi", "wifi off", "off wifi" -> return power("wifi_power", false)
+            "turn on bluetooth", "switch on bluetooth", "enable bluetooth", "bluetooth on" -> return power("bluetooth_power", true)
+            "turn off bluetooth", "switch off bluetooth", "disable bluetooth", "bluetooth off" -> return power("bluetooth_power", false)
+        }
+        if (!(t.startsWith("connect") || t.startsWith("join "))) return null
+        // "connect wifi to iphone", "connect to iphone hotspot", "join iphone"
+        val lead = setOf("connect", "join", "me", "to", "the", "my", "wifi", "with")
+        val tail = setOf("hotspot", "wifi", "network", "please", "now")
+        val words = t.split(" ").toMutableList()
+        while (words.isNotEmpty() && words.first() in lead) words.removeAt(0)
+        while (words.isNotEmpty() && words.last() in tail) words.removeAt(words.size - 1)
+        val name = words.joinToString(" ").trim()
+        if (name.isEmpty()) return openSettings("wifi")
+        if (name == "bluetooth") return openSettings("bluetooth")
+        return Plan(listOf(JSONObject().put("type", "wifi_connect").put("name", name)), "", "local")
+    }
+
+    /** Every fixed phrase the offline engine should know, for grammars. */
+    fun grammarPhrases(wifiNames: List<String>): List<String> {
+        val out = LinkedHashSet<String>(QUICK_PHRASES)
+        for (words in SETTINGS_PAGES.values) for (w in words) {
+            if (w.contains("-")) continue
+            out += "open $w settings"; out += "$w settings"
+        }
+        out += listOf("connect wifi", "open wifi")
+        for (n in wifiNames) {
+            out += "connect to $n"; out += "connect wifi to $n"; out += "connect $n"
+            out += "connect to $n hotspot"; out += "join $n"
+        }
+        return out.toList()
+    }
 
     private val phraseSet by lazy { QUICK_PHRASES.toSet() }
     private val unambiguous: Set<String> by lazy {
@@ -103,6 +182,13 @@ object LocalRules {
     fun quick(raw: String): Plan? {
         val t = raw.lowercase().trim().removeSuffix(".").trim()
         if (t.isEmpty()) return null
+        settings(t)?.let { return it }
+        radios(t)?.let { return it }
+        when (t) {
+            "scroll down", "go down" -> return Plan(listOf(global("scroll_down")), "", "local")
+            "scroll up", "go up" -> return Plan(listOf(global("scroll_up")), "", "local")
+            "recent apps", "recents" -> return Plan(listOf(global("recents")), "", "local")
+        }
         maps(t)?.let { return it }
         if (t.split(Regex("\\s+")).size > 6) return null
         // "open maps" / "open youtube" (short only; longer ones go to Gemini)

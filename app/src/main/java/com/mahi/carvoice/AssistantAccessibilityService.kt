@@ -76,6 +76,60 @@ class AssistantAccessibilityService : AccessibilityService() {
 
     fun currentPackage(): String? = rootInActiveWindow?.packageName?.toString()
 
+    /** Labels of things on screen that can be tapped (for "tap X" and the offline grammar). */
+    fun clickableLabels(limit: Int = 80): List<String> {
+        val root = rootInActiveWindow ?: return emptyList()
+        val out = LinkedHashSet<String>()
+        walk(root) { n ->
+            val label = (n.text ?: n.contentDescription)?.toString()?.trim()
+            if (!label.isNullOrEmpty() && n.isVisibleToUser && hasClickableSelfOrParent(n)) out.add(label)
+            out.size < limit
+        }
+        return out.toList()
+    }
+
+    private fun hasClickableSelfOrParent(node: AccessibilityNodeInfo): Boolean {
+        var n: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (n != null && depth < 5) {
+            if (n.isClickable) return true
+            n = n.parent; depth++
+        }
+        return false
+    }
+
+    /** Taps the first item whose text contains [name], ignoring case, spaces and symbols. */
+    fun clickFuzzy(name: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val want = name.lowercase().filter { it.isLetterOrDigit() }
+        if (want.isEmpty()) return false
+        var hit: AccessibilityNodeInfo? = null
+        walk(root) { n ->
+            val t = (n.text ?: n.contentDescription)?.toString()?.lowercase()?.filter { it.isLetterOrDigit() }
+            if (n.isVisibleToUser && !t.isNullOrEmpty() && t.contains(want)) hit = n
+            hit == null
+        }
+        return hit?.let { clickNode(it) } ?: false
+    }
+
+    /**
+     * Sets the page's main on/off switch (Wi-Fi / Bluetooth settings).
+     * Returns "on", "off", or null if no switch was found.
+     */
+    fun setMainSwitch(on: Boolean): String? {
+        val root = rootInActiveWindow ?: return null
+        var sw: AccessibilityNodeInfo? = null
+        walk(root) { n ->
+            val cls = n.className?.toString() ?: ""
+            if (n.isVisibleToUser && n.isCheckable && (cls.contains("Switch") || cls.contains("Toggle"))) sw = n
+            sw == null
+        }
+        val s = sw ?: return null
+        if (s.isChecked == on) return if (on) "on" else "off"
+        clickNode(s)
+        return if (on) "on" else "off"
+    }
+
     /** Clicks the first visible element whose text/description is exactly one of [labels]. */
     fun clickExact(labels: List<String>): Boolean {
         val root = rootInActiveWindow ?: return false

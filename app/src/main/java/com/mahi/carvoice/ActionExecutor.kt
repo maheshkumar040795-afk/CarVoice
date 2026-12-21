@@ -12,6 +12,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
 import kotlinx.coroutines.delay
@@ -61,6 +62,10 @@ class ActionExecutor(private val ctx: Context) {
             "navigate" -> { val d = a.optString("destination"); navigate(d); "navigate to $d" }
             "directions" -> { val d = a.optString("destination"); directions(d); "route to $d (say start)" }
             "maps_start" -> mapsStart()
+            "open_settings" -> openSettings(a.optString("page", "main"))
+            "wifi_power" -> radioPower(true, a.optBoolean("on", true))
+            "bluetooth_power" -> radioPower(false, a.optBoolean("on", true))
+            "wifi_connect" -> wifiConnect(a.optString("name"))
             "maps_exit" -> mapsExit()
             "click" -> {
                 val t = a.optString("text")
@@ -254,10 +259,73 @@ class ActionExecutor(private val ctx: Context) {
     private suspend fun clickWithRetry(text: String): Boolean {
         if (text.isBlank()) return false
         repeat(4) {
-            if (acc?.clickText(text) == true) return true
-            delay(600)
+            val a = acc
+            if (a != null && (a.clickExact(listOf(text)) || a.clickText(text))) return true
+            delay(400)
         }
         return false
+    }
+
+    // ---------- Settings / Wi-Fi / Bluetooth ----------
+
+    private fun settingsAction(page: String): String = when (page) {
+        "wifi" -> Settings.ACTION_WIFI_SETTINGS
+        "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
+        "sound" -> Settings.ACTION_SOUND_SETTINGS
+        "display" -> Settings.ACTION_DISPLAY_SETTINGS
+        "location" -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
+        "apps" -> Settings.ACTION_APPLICATION_SETTINGS
+        "date" -> Settings.ACTION_DATE_SETTINGS
+        "language" -> Settings.ACTION_LOCALE_SETTINGS
+        "accessibility" -> Settings.ACTION_ACCESSIBILITY_SETTINGS
+        "battery" -> Intent.ACTION_POWER_USAGE_SUMMARY
+        "storage" -> Settings.ACTION_INTERNAL_STORAGE_SETTINGS
+        "notifications" -> "android.settings.NOTIFICATION_SETTINGS"
+        "hotspot" -> "android.settings.TETHER_SETTINGS"
+        "network" -> Settings.ACTION_WIRELESS_SETTINGS
+        "developer" -> Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS
+        else -> Settings.ACTION_SETTINGS
+    }
+
+    private fun openSettings(page: String): String {
+        if (!launch(Intent(settingsAction(page)))) launch(Intent(Settings.ACTION_SETTINGS))
+        return "opened ${if (page == "main") "" else "$page "}settings"
+    }
+
+    /** Wi-Fi (wifi=true) or Bluetooth on/off, by flipping the switch on its settings page. */
+    private suspend fun radioPower(wifi: Boolean, on: Boolean): String {
+        val label = if (wifi) "Wi-Fi" else "Bluetooth"
+        openSettings(if (wifi) "wifi" else "bluetooth")
+        if (acc == null) return "$label settings opened (turn on Accessibility to switch it by voice)"
+        repeat(6) {
+            delay(400)
+            acc?.setMainSwitch(on)?.let { return "$label $it" }
+        }
+        return "$label switch not found"
+    }
+
+    /** "connect to iphone": Wi-Fi on → tap the network → press Connect if asked. */
+    private suspend fun wifiConnect(rawName: String): String {
+        val name = rawName.replace("i phone", "iphone").trim()
+        if (name.isEmpty()) return openSettings("wifi")
+        openSettings("wifi")
+        val a = acc ?: return "Wi-Fi settings opened (turn on Accessibility to connect by voice)"
+        for (i in 0 until 6) {
+            delay(400)
+            if (a.setMainSwitch(true) != null) break
+        }
+        delay(800) // give it a moment to list networks
+        repeat(12) { attempt ->
+            if (a.clickFuzzy(name)) {
+                Prefs.addWifiName(ctx, name)
+                delay(1200)
+                a.clickExact(listOf("Connect", "Join", "Connect automatically"))
+                return "connecting to $name"
+            }
+            if (attempt == 5) a.doGlobal("scroll_down")
+            delay(800)
+        }
+        return "\"$name\" not found — is its hotspot on?"
     }
 
     private fun launch(i: Intent): Boolean = try {

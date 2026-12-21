@@ -10,6 +10,17 @@ object Prefs {
     fun wakeWords(c: Context): List<String> =
         wakeWordsRaw(c).split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
             .ifEmpty { listOf("hey buddy") }
+    /** Hotspot / Wi-Fi names to recognise offline ("connect to iphone"). */
+    fun wifiNamesRaw(c: Context) = sp(c).getString("wifi_names", "iphone") ?: "iphone"
+    fun wifiNames(c: Context): List<String> =
+        wifiNamesRaw(c).split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+    fun setWifiNames(c: Context, raw: String) = sp(c).edit().putString("wifi_names", raw.trim()).apply()
+    fun addWifiName(c: Context, name: String) {
+        val n = name.trim().lowercase()
+        if (n.isEmpty() || n in wifiNames(c)) return
+        setWifiNames(c, (wifiNames(c) + n).joinToString(", "))
+    }
+
     fun geminiKey(c: Context) = sp(c).getString("gemini_key", "") ?: ""
     fun claudeKey(c: Context) = sp(c).getString("claude_key", "") ?: ""
 

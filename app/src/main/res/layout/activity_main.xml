@@ -32,6 +32,13 @@
             android:inputType="textNoSuggestions" />
 
         <EditText
+            android:id="@+id/wifiNames"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Hotspot / Wi-Fi names, comma separated (iphone)"
+            android:inputType="textNoSuggestions" />
+
+        <EditText
             android:id="@+id/geminiKey"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

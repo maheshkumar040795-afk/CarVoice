@@ -183,6 +183,10 @@ Allowed actions (run in order):
                                                      use for "search X", "find X", "show route to X")
 - {"type":"navigate","destination":"..."}          (start turn-by-turn navigation right away;
                                                      use for "navigate to X", "take me to X")
+- {"type":"open_settings","page":"main|wifi|bluetooth|sound|display|location|apps|date|language|accessibility|battery|storage|notifications|hotspot|network|developer"}
+- {"type":"wifi_power","on":true|false}             (turn Wi-Fi on/off)
+- {"type":"bluetooth_power","on":true|false}
+- {"type":"wifi_connect","name":"..."}              (connect to a Wi-Fi / phone hotspot by its name, e.g. "iphone")
 - {"type":"maps_start"}                            ("start" / "start navigation" on an open route)
 - {"type":"maps_exit"}                             ("stop / exit navigation")
 - {"type":"click","text":"<text exactly as it appears in SCREEN>"}

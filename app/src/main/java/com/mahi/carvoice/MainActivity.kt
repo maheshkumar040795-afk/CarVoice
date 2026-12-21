@@ -27,6 +27,7 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
 
         val wake = findViewById<EditText>(R.id.wakeWords)
+        val wifi = findViewById<EditText>(R.id.wifiNames)
         val gemini = findViewById<EditText>(R.id.geminiKey)
         val claude = findViewById<EditText>(R.id.claudeKey)
         val model = findViewById<EditText>(R.id.model)
@@ -35,6 +36,7 @@ class MainActivity : Activity() {
         val speak = findViewById<CheckBox>(R.id.speak)
 
         wake.setText(Prefs.wakeWordsRaw(this))
+        wifi.setText(Prefs.wifiNamesRaw(this))
         gemini.setText(Prefs.geminiKey(this))
         claude.setText(Prefs.claudeKey(this))
         model.setText(Prefs.modelOverride(this))
@@ -55,6 +57,7 @@ class MainActivity : Activity() {
                 else -> "spotify"
             }
             App.clearCrash(this)
+            Prefs.setWifiNames(this, wifi.text.toString())
             Prefs.save(
                 this, wake.text.toString(), gemini.text.toString(), claude.text.toString(),
                 model.text.toString(),
